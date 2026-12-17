@@ -1,0 +1,217 @@
+build_myos:
+  image: ubuntu:latest
+  stage: build
+
+  before_script:
+    - apt-get update
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y
+        debootstrap
+        gcc
+        build-essential
+        grub-pc-bin
+        grub-efi-amd64-bin
+        grub-xen-host
+        xorriso
+        squashfs-tools
+        e2fsprogs
+        qemu-system-x86
+        mtools
+
+  script:
+
+    # --------------------------------------------------
+    # 1. Create Debian root filesystem
+    # --------------------------------------------------
+
+    - |
+      debootstrap \
+        --arch=amd64 \
+        bookworm \
+        rootfs \
+        http://deb.debian.org/debian
+
+
+    # --------------------------------------------------
+    # 2. Install packages into Debian
+    # --------------------------------------------------
+
+    - |
+      chroot rootfs /bin/bash <<'EOF'
+
+      apt-get update
+
+      DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        linux-image-amd64 \
+        initramfs-tools \
+        xen-hypervisor-amd64 \
+        xen-utils\
+        xenstore-utils \
+        network-manager \
+        dbus \
+        udev \
+        task-xfce-desktop \
+        firefox-esr \
+        git \
+        vim \
+        nano \
+        python3 \
+        curl \
+        wget \
+        net-tools \
+        iproute2 \
+        iputils-ping \
+        dnsutils \
+        cloudflared \
+        sudo \
+        passwd \
+        login \
+        build-essential \
+        nftables \
+        dnsmasq \
+        libcurl4-openssl-dev
+
+      EOF
+
+
+    # --------------------------------------------------
+    # 3. Compile your PID 1
+    # --------------------------------------------------
+
+    - |
+      gcc \
+        src/init/main.c \
+        src/init/setup/setup.c \
+        src/init/service/service.c \
+        -o init \
+        -lpthread
+
+
+    # --------------------------------------------------
+    # 4. Install your PID 1
+    # --------------------------------------------------
+
+    - |
+      install -D \
+        -m 0755 \
+        init \
+        rootfs/sbin/init
+
+
+    # --------------------------------------------------
+    # 5. Compile Helios
+    # --------------------------------------------------
+
+    - |
+      gcc \
+        src/helios/main.c \
+        -o helios
+
+
+    - |
+      install -D \
+        -m 0755 \
+        helios \
+        rootfs/sbin/helios
+
+
+    # --------------------------------------------------
+    # 6. Create initramfs
+    # --------------------------------------------------
+
+    - |
+      chroot rootfs \
+        update-initramfs \
+        -c \
+        -k all
+
+
+    # --------------------------------------------------
+    # 7. Create root filesystem image
+    # --------------------------------------------------
+
+    - |
+      truncate -s 8G myos.img
+
+      mkfs.ext4 -F myos.img
+
+
+    # --------------------------------------------------
+    # 8. Copy Debian into filesystem image
+    # --------------------------------------------------
+
+    - mkdir root-mount
+
+    - mount -o loop myos.img root-mount
+
+    - cp -a rootfs/. root-mount/
+
+    - sync
+
+    - umount root-mount
+
+
+    # --------------------------------------------------
+    # 9. Prepare boot files
+    # --------------------------------------------------
+
+    - mkdir -p iso/boot
+
+    - cp rootfs/boot/xen-*.gz iso/boot/xen.gz
+
+    - cp rootfs/boot/vmlinuz-* iso/boot/vmlinuz
+
+    - cp rootfs/boot/initrd.img-* iso/boot/initrd.img
+
+
+    # --------------------------------------------------
+    # 10. GRUB configuration
+    # --------------------------------------------------
+
+    - mkdir -p iso/boot/grub
+
+    - |
+      cat > iso/boot/grub/grub.cfg <<'EOF'
+
+      set timeout=5
+      set default=0
+
+      menuentry "MyOS Xen" {
+
+          multiboot2 /boot/xen.gz \
+              dom0_mem=4096M \
+              dom0_max_vcpus=4
+
+          module2 /boot/vmlinuz \
+              root=/dev/xvda \
+              ro
+
+          module2 /boot/initrd.img
+
+      }
+
+      EOF
+
+
+    # --------------------------------------------------
+    # 11. Put root filesystem image on ISO
+    # --------------------------------------------------
+
+    - cp myos.img iso/myos.img
+
+
+    # --------------------------------------------------
+    # 12. Build ISO
+    # --------------------------------------------------
+
+    - |
+      grub-mkrescue \
+        -o myos.iso \
+        iso
+
+
+  artifacts:
+    paths:
+      - myos.iso
+      - myos.img
+
+    expire_in: 1 week
