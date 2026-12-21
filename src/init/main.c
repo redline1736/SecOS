@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 
-#include "setup/setup.h"
+
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +11,8 @@
 #include <sys/wait.h>
 #include <errno.h>
 
-
+#include "setup/setup.h"
+#include "service/service.h"
 /*
  * ------------------------------------------------------------
  * PID 1 signal handling
@@ -107,6 +108,21 @@ static int valid_username(const char *name)
  * Create a username
  * ------------------------------------------------------------
  */
+#include <stdint.h>
+#include <stddef.h>
+
+// Hashes a null-terminated string using 64-bit FNV-1a
+uint64_t hash_string(const char *str) {
+    uint64_t hash = 14695981039346656037ULL; // FNV offset basis
+    const uint64_t fnv_prime = 1099511628211ULL;
+
+    while (*str) {
+        hash ^= (unsigned char)(*str++);
+        hash *= fnv_prime;
+    }
+
+    return hash;
+}
 
 static int create_username(void)
 {
@@ -114,7 +130,7 @@ static int create_username(void)
 
     printf("\n");
     printf("========================================\n");
-    printf("             Create Username\n");
+    printf("             Create User\n");
     printf("========================================\n");
     printf("\n");
     fflush(stdout);
@@ -160,11 +176,35 @@ static int create_username(void)
         if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
             printf("User '%s' created successfully.\n\n", username);
             fflush(stdout);
+
+            printf("\n");
+            printf("========================================\n");
+            printf("             Create Pin for Encryption\n");
+            printf("             Size Max 5\n");
+            printf("========================================\n");
+            printf("\n");
+            fflush(stdout);
+            char pin[5];
+            if (read_line(pin, sizeof(pin)) < 0) {
+                printf("\nERROR: Could not read from console.\n\n");
+                return -1;
+            }
+            FILE *pin_file = fopen("/sys/code/pin.txt", "w");
+            if (!pin_file) {
+                perror("fopen pin.txt");
+                return -1;
+            }
+            
+            fprintf(pin_file, "%s\n", hash_string(pin));
+            fclose(pin_file);
+            printf("Pin created successfully.\n\n");
+            fflush(stdout);
             return 0;
         }
 
         printf("Could not create user '%s'. Try another username.\n\n",
                username);
+        fflush(stdout);
     }
 }
 
@@ -189,10 +229,21 @@ static pid_t start_shell(void)
         _exit(127);
     }
 
-    printf("[MyOS] Shell started, PID %d\n\n", pid);
+    printf("[SecOS] Shell started, PID %d\n\n", pid);
     fflush(stdout);
     return pid;
 }
+
+
+bool file_exists(const char *filename) {
+    FILE *file = fopen(filename, "r");
+    if (file != NULL) {
+        fclose(file);
+        return true;
+    }
+    return false;
+}
+
 
 
 /*
@@ -205,7 +256,7 @@ int main(void)
 {
     printf("\n");
     printf("========================================\n");
-    printf("              MyOS Init\n");
+    printf("              SecOS Init\n");
     printf("========================================\n");
     printf("\n");
     fflush(stdout);
@@ -232,10 +283,15 @@ int main(void)
     /*
      * Username setup runs on the same console.
      */
-    if (create_username() < 0) {
-        printf("\n[MyOS] Username setup failed.\n");
-        printf("[MyOS] Continuing to shell as root.\n\n");
+    if (file_exists("/sys/code/pin.txt")) {
+        printf("User Already Exists\n");
+    } else if (create_username() < 0) {
+        printf("\n[SecOS] Username setup failed.\n");
+        printf("[SecOS] Continuing to shell as root.\n\n");
         fflush(stdout);
+    } else {
+        printf("\n Encountered Unrecoverable Error\n");
+        return 1;
     }
 
     /*
@@ -243,8 +299,8 @@ int main(void)
      */
     pid_t shell_pid = start_shell();
     if (shell_pid < 0) {
-        printf("[MyOS] ERROR: Could not start shell.\n");
-        printf("[MyOS] Init will remain alive.\n");
+        printf("[SecOS] ERROR: Could not start shell.\n");
+        printf("[SecOS] Init will remain alive.\n");
         fflush(stdout);
         for (;;) {
             pause();
@@ -263,12 +319,12 @@ int main(void)
         }
 
         if (pid == shell_pid) {
-            printf("\n[MyOS] Shell exited. Restarting shell...\n\n");
+            printf("\n[SecOS] Shell exited. Restarting shell...\n\n");
             fflush(stdout);
 
             shell_pid = start_shell();
             if (shell_pid < 0) {
-                printf("[MyOS] Could not restart shell.\n");
+                printf("[SecOS] Could not restart shell.\n");
                 for (;;) {
                     pause();
                 }

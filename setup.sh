@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # ============================================================
-#                         MyOS BUILD
+#                         SecOS BUILD
 # ============================================================
 #
 # Incremental Xen build.
@@ -12,8 +12,8 @@ set -euo pipefail
 #
 # Produces:
 #
-#   myos.img
-#   myos.iso
+#   SecOS.img
+#   SecOS.iso
 #
 # Boot:
 #
@@ -32,7 +32,7 @@ set -euo pipefail
 #   /dev/sda
 #     |
 #     v
-#   myos.img
+#   SecOS.img
 #     |
 #     v
 #   /sbin/init
@@ -55,8 +55,8 @@ set -euo pipefail
 ROOTFS="$PWD/rootfs"
 ISO_DIR="$PWD/iso"
 
-IMAGE="$PWD/myos.img"
-ISO="$PWD/myos.iso"
+IMAGE="$PWD/SecOS.img"
+ISO="$PWD/SecOS.iso"
 
 MOUNT_DIR="$PWD/root-mount"
 
@@ -184,7 +184,7 @@ ARCH="$(dpkg --print-architecture)"
 if [ "$ARCH" != "amd64" ]; then
 
     echo
-    echo "ERROR: MyOS requires amd64."
+    echo "ERROR: SecOS requires amd64."
     echo "Detected architecture: $ARCH"
     echo
 
@@ -199,7 +199,7 @@ fi
 
 echo
 echo "=============================================="
-echo "              MyOS Build"
+echo "              SecOS Build"
 echo "=============================================="
 echo
 echo "Architecture : $ARCH"
@@ -215,7 +215,7 @@ echo
 # ============================================================
 
 echo
-echo "[1/12] Installing build dependencies..."
+echo "[1/13] Installing build dependencies..."
 echo
 
 
@@ -234,7 +234,9 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
     squashfs-tools \
     e2fsprogs \
     qemu-system-x86 \
-    mtools
+    mtools \
+    libx11-dev \ 
+    xorg
 
 
 # ============================================================
@@ -242,7 +244,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
 # ============================================================
 
 echo
-echo "[2/12] Checking existing rootfs..."
+echo "[2/13] Checking existing rootfs..."
 echo
 
 
@@ -277,7 +279,7 @@ fi
 # ============================================================
 
 echo
-echo "[3/12] Preparing Debian chroot..."
+echo "[3/13] Preparing Debian chroot..."
 echo
 
 
@@ -367,7 +369,7 @@ fi
 # ============================================================
 
 echo
-echo "[4/12] Installing/updating Debian packages..."
+echo "[4/13] Installing/updating Debian packages..."
 echo
 
 
@@ -412,7 +414,6 @@ apt-get install -y \
     network-manager \
     dbus \
     udev \
-    task-xfce-desktop \
     firefox-esr \
     git \
     vim \
@@ -436,12 +437,12 @@ apt-get install -y \
 # Basic configuration
 # ------------------------------------------------------------
 
-echo "myos" > /etc/hostname
+echo "SecOS" > /etc/hostname
 
 
 cat > /etc/hosts <<'HOSTS_EOF'
-127.0.0.1 localhost
-127.0.1.1 myos
+137.0.0.1 localhost
+137.0.1.1 SecOS
 
 ::1 localhost ip6-localhost ip6-loopback
 HOSTS_EOF
@@ -552,31 +553,31 @@ echo
 
 
 # ============================================================
-# 5. Copy current MyOS source
+# 5. Copy current SecOS source
 # ============================================================
 
 echo
-echo "[5/12] Copying MyOS source into Debian rootfs..."
+echo "[5/13] Copying SecOS source into Debian rootfs..."
 echo
 
 
-rm -rf "$ROOTFS/tmp/myos-src"
+rm -rf "$ROOTFS/tmp/SecOS-src"
 
 
-mkdir -p "$ROOTFS/tmp/myos-src"
+mkdir -p "$ROOTFS/tmp/SecOS-src"
 
 
 cp -a \
     "$PWD/src" \
-    "$ROOTFS/tmp/myos-src/"
+    "$ROOTFS/tmp/SecOS-src/"
 
 
 # ============================================================
-# 6. Compile MyOS init
+# 6. Compile SecOS init
 # ============================================================
 
 echo
-echo "[6/12] Compiling MyOS init..."
+echo "[6/13] Compiling SecOS init..."
 echo
 
 
@@ -584,7 +585,7 @@ chroot "$ROOTFS" /bin/bash <<'CHROOT_EOF'
 
 set -e
 
-cd /tmp/myos-src
+cd /tmp/SecOS-src
 
 
 gcc \
@@ -597,6 +598,8 @@ gcc \
 
 
 chmod 0755 /sbin/init
+
+chmod 0755 sys/code/pin.txt
 
 CHROOT_EOF
 
@@ -613,7 +616,7 @@ fi
 
 
 echo
-echo "MyOS init installed:"
+echo "SecOS init installed:"
 ls -lh "$ROOTFS/sbin/init"
 
 
@@ -622,7 +625,7 @@ ls -lh "$ROOTFS/sbin/init"
 # ============================================================
 
 echo
-echo "[7/12] Compiling Helios..."
+echo "[7/13] Compiling Helios..."
 echo
 
 
@@ -630,7 +633,7 @@ chroot "$ROOTFS" /bin/bash <<'CHROOT_EOF'
 
 set -e
 
-cd /tmp/myos-src
+cd /tmp/SecOS-src
 
 
 gcc \
@@ -661,13 +664,49 @@ echo
 echo "Helios installed:"
 ls -lh "$ROOTFS/sbin/helios"
 
+# ==============================================================
+# 8. Setup Windowing 
+# ==============================================================
+chroot "$ROOTFS" /bin/bash <<'CHROOT_EOF'
+
+
+cp Graphics /usr/include/sys/
+
+set -e 
+
+cd /tmp/SecoS-src
+
+gcc -Wall \
+    -Wextra \
+    -O2 \
+    src/gui/main.c
+    -o sbin/desktop
+
+    chmod 0755 /sbin/desktop
+
+CHROOT_EOF  
+
+if [ ! -x "$ROOTFS/sbin/desktop" ]; then
+
+    echo
+    echo "ERROR: /sbin/desktop was not created."
+    echo
+
+    exit 1
+
+fi
+
+
+echo
+echo "desktop installed:"
+ls -lh "$ROOTFS/sbin/desktop"
 
 # ============================================================
 # 8. Rebuild initramfs
 # ============================================================
 
 echo
-echo "[8/12] Rebuilding initramfs..."
+echo "[8/13] Rebuilding initramfs..."
 echo
 
 
@@ -758,7 +797,7 @@ fi
 # ============================================================
 
 echo
-echo "[9/12] Preparing Xen boot files..."
+echo "[9/13] Preparing Xen boot files..."
 echo
 
 
@@ -854,7 +893,7 @@ echo
 # ============================================================
 
 echo
-echo "[10/12] Creating MyOS filesystem image..."
+echo "[10/13] Creating SecOS filesystem image..."
 echo
 
 
@@ -884,7 +923,7 @@ mount \
 
 
 echo
-echo "Copying MyOS root filesystem..."
+echo "Copying SecOS root filesystem..."
 echo
 
 
@@ -969,7 +1008,7 @@ rmdir "$MOUNT_DIR" 2>/dev/null || true
 # ============================================================
 
 echo
-echo "[11/12] Preparing ISO..."
+echo "[11/13] Preparing ISO..."
 echo
 
 
@@ -1017,7 +1056,7 @@ set timeout=5
 set default=0
 
 
-menuentry "MyOS Xen" {
+menuentry "SecOS Xen" {
 
     multiboot2 /boot/xen.gz \
         dom0_mem=2048M \
@@ -1048,11 +1087,11 @@ cat "$ISO_DIR/boot/grub/grub.cfg"
 
 
 # ============================================================
-# 12. Build ISO
+# 13. Build ISO
 # ============================================================
 
 echo
-echo "[12/12] Building MyOS ISO..."
+echo "[13/13] Building SecOS ISO..."
 echo
 
 
@@ -1116,7 +1155,7 @@ fi
 
 echo
 echo "=============================================="
-echo "             MYOS BUILD COMPLETE"
+echo "             SecOS BUILD COMPLETE"
 echo "=============================================="
 echo
 
@@ -1124,7 +1163,7 @@ echo
 if [ ! -f "$IMAGE" ]; then
 
     echo
-    echo "ERROR: myos.img was not created."
+    echo "ERROR: SecOS.img was not created."
     echo
 
     exit 1
@@ -1135,7 +1174,7 @@ fi
 if [ ! -f "$ISO" ]; then
 
     echo
-    echo "ERROR: myos.iso was not created."
+    echo "ERROR: SecOS.iso was not created."
     echo
 
     exit 1
@@ -1172,8 +1211,8 @@ echo
 echo "sudo qemu-system-x86_64 \
     -m 4096 \
     -smp 2 \
-    -cdrom  ./myos.iso \
-    -drive file=./myos.img,format=raw,if=ide \
+    -cdrom  ./SecOS.iso \
+    -drive file=./SecOS.img,format=raw,if=ide \
     -boot d
 "
 

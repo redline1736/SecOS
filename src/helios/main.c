@@ -134,7 +134,7 @@ int start_vm(const char *config)
 /*
  * Main Helios program.
  */
-int main(void)
+int main(int argc, char *argv[])
 {
     printf(
         "Helios VM Manager\n"
@@ -156,46 +156,63 @@ int main(void)
             "Helios must run inside Xen Dom0.\n"
         );
 
-        return 1;
+        return -1;
     }
 
 
-    printf(
-        "Helios: Xen detected\n"
-    );
-    xen_info();
+    printf("Helios: Xen detected\n");
+    if (argc < 2) {
+        printf(
+            "Usage: %s <command> [args]\n",
+            argv[0]
+        );
+        printf(
+            "Commands:\n"
+            "  list          List running VMs\n"
+            "  info          Show Xen info\n"
+            "  create <cfg>  Create a VM from config file\n"
+            "  shutdown <vm> Shutdown a VM by name\n"
+            "  destroy <vm>  Destroy a VM by name\n"
+        );
+        return 1;
+    }
 
-    /*
-     * Example:
-     *
-     * /etc/xen/myvm.cfg
-     *
-     * Don't start this yet unless the config
-     * and VM disk actually exist.
-     */
+    if (strcmp(argv[1], "list") == 0) {
+        return xen_list();
+    } else if (strcmp(argv[1], "info") == 0) {
+        return xen_info();
+    } else if (strcmp(argv[1], "create") == 0 && argc >= 3) {
+        return xen_create(argv[2]);
+    } else if (strcmp(argv[1], "shutdown") == 0 && argc >= 3) {
+        return xen_shutdown(argv[2]);
+    } else if (strcmp(argv[1], "destroy") == 0 && argc >= 3) {
+        return xen_destroy(argv[2]);
+    } else if (strcmp(argv[1], "start") == 0 && argc >= 3) {
+        int result = start_vm(argv[2]);
 
-    /*
-    int result = start_vm(
-        "/etc/xen/myvm.cfg"
-    );
+        if (result != 0){
+            fprintf(
+                stderr,
+                "Helios: VM failed to start\n"
+            );
 
-    if (result != 0)
-    {
+            return 1;
+        }
+    
+    } else {
         fprintf(
             stderr,
-            "Helios: VM failed to start\n"
+            "Helios: Unknown command or missing argument: %s\n",
+            argv[1]
         );
-
         return 1;
     }
-    */
 
 
     /*
      * Later this becomes your VM manager loop.
      */
-    while (1)
-    {
+    while (1) {
         pause();
     }
 
